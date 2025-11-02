@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BMX Staker Intelligence Dashboard (Offline)</title>
+  <style>
+    :root{--bg:#0b0c0f;--card:#14161a;--muted:#9aa3af;--text:#e5e7eb;--accent:#2563eb;--border:#23262d}
+    html,body{height:100%}
+    body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial}
+    .container{max-width:1200px;margin:0 auto;padding:24px}
+    h1{font-weight:700;letter-spacing:.2px;margin:0 0 6px 0}
+    .sub{color:var(--muted);margin-bottom:18px}
+    .row{display:grid;grid-template-columns:1fr;gap:16px}
+    @media(min-width:860px){.row-3{grid-template-columns:1fr 1fr 1fr}.row-2{grid-template-columns:1fr 1fr}}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:16px;box-shadow:0 0 0 1px rgba(255,255,255,0.02) inset}
+    .card .hd{padding:14px 16px;border-bottom:1px solid var(--border);font-weight:600}
+    .card .bd{padding:16px}
+    label{display:block;margin:6px 0 6px 0;color:var(--muted)}
+    input[type="text"],input[type="number"],input[type="file"],textarea{width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:#0f1115;color:var(--text)}
+    textarea{height:70px;resize:vertical}
+    .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);color:var(--text);background:#0f1115;cursor:pointer}
+    .btn:disabled{opacity:.6;cursor:not-allowed}
+    .kpis{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px}
+    @media(max-width:860px){.kpis{grid-template-columns:1fr 1fr}}
+    .kpi{border:1px solid var(--border);background:#0f1115;border-radius:14px;padding:12px}
+    .kpi .lbl{color:var(--muted);font-size:12px}
+    .kpi .val{font-size:22px;font-weight:650;margin-top:4px}
+    .addrlist{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:8px;background:#0f1115}
+    .addrlist label{display:flex;gap:8px;align-items:center;color:#cbd5e1;margin:0;font-size:13px}
+    .table{width:100%;border-collapse:collapse}
+    .table th,.table td{padding:8px 10px;border-top:1px solid var(--border)}
+    .muted{color:var(--muted)}
+    .slider{width:100%}
+    .note{color:var(--muted);font-size:12px;margin-top:10px}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}
+    .pill{display:inline-block;background:#0f1115;border:1px solid var(--border);padding:4px 8px;border-radius:999px;color:#cbd5e1;font-size:12px}
+    svg{width:100%;height:100%}
+    .chart{height:320px}
+    .legend{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+    .legend .item{display:flex;align-items:center;gap:6px}
+    .box{width:10px;height:10px;border-radius:2px;background:#94a3b8}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>BMX Staker Intelligence Dashboard</h1>
+    <div class="sub">Offline build. No internet required. Upload JSONs or use the demo, model exits/MP burns, and see your share change.</div>
+
+    <div class="actions" style="margin-bottom:12px">
+      <button id="btnTemplates" class="btn">⇩ Templates</button>
+      <button id="btnResetDemo" class="btn">↻ Reset Demo</button>
+      <span class="pill">Vanilla JS + SVG • Self-contained</span>
+    </div>
+
+    <div class="card">
+      <div class="hd">Data Inputs</div>
+      <div class="bd">
+        <div class="row row-3">
+          <div>
+            <label>Accounts snapshot (JSON)</label>
+            <input id="fileAccounts" type="file" accept="application/json" />
+            <div class="note">Array or {"{"}"accounts":[]{"}"} with: address, stakedBMX, activeMPs, (optional) pendingMPs, tag.</div>
+          </div>
+          <div>
+            <label>Reward harvests (JSON)</label>
+            <input id="fileHarvests" type="file" accept="application/json" />
+            <div class="note">Array or {"{"}"harvests":[]{"}"} with: address, timestamp (unix), amountETH.</div>
+          </div>
+          <div>
+            <label>Total MPs over time (optional JSON)</label>
+            <input id="fileTotals" type="file" accept="application/json" />
+            <div class="note">Array or {"{"}"totalMPs":[]{"}"} with: timestamp (unix), totalActiveMPs.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="hd">Your Addresses & Scenario Controls</div>
+      <div class="bd">
+        <div class="row row-3">
+          <div>
+            <label>Paste your addresses (comma/space/newline)</label>
+            <textarea id="txtAddrs" placeholder="0xabc..., 0xdef..., ..."></textarea>
+            <div class="note">Tip: if accounts.json includes "tag":"you", it auto-selects here.</div>
+          </div>
+          <div>
+            <label>Scenario: pick addresses that unstake</label>
+            <div id="addrList" class="addrlist"></div>
+          </div>
+          <div>
+            <label>Unstake fraction to apply</label>
+            <input id="rngUnstake" class="slider" type="range" min="0" max="100" step="1" value="100" />
+            <div id="lblUnstake" class="muted">100%</div>
+            <label style="margin-top:10px">Estimated next pool (wETH)</label>
+            <input id="inpPool" type="number" value="10" />
+          </div>
+        </div>
+
+        <div class="kpis" style="margin-top:12px">
+          <div class="kpi"><div class="lbl">Your weight (now)</div><div class="val"><span id="kNowW">0</span><span class="muted"> W</span></div></div>
+          <div class="kpi"><div class="lbl">Your weight (scenario)</div><div class="val"><span id="kScenW">0</span><span class="muted"> W</span></div></div>
+          <div class="kpi"><div class="lbl">Share now</div><div class="val"><span id="kNowS">0.00</span><span class="muted"> %</span></div></div>
+          <div class="kpi"><div class="lbl">Share scenario</div><div class="val"><span id="kScenS">0.00</span><span class="muted"> %</span></div></div>
+        </div>
+
+        <div class="row row-2" style="margin-top:12px">
+          <div class="card">
+            <div class="hd">Expected next payout (from pool estimate)</div>
+            <div class="bd">
+              <div class="kpis" style="grid-template-columns:1fr 1fr">
+                <div class="kpi"><div class="lbl">Now</div><div class="val"><span id="kNowP">0</span><span class="muted"> wETH</span></div></div>
+                <div class="kpi"><div class="lbl">Scenario</div><div class="val"><span id="kScenP">0</span><span class="muted"> wETH</span></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="hd">Top Weights (Scenario)</div>
+            <div class="bd chart"><svg id="barChart"></svg></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row row-1" style="margin-top:16px">
+      <div class="card">
+        <div class="hd">ETH earned over time (your addresses)</div>
+        <div class="bd chart"><svg id="lineEth"></svg></div>
+      </div>
+    </div>
+    <div class="row row-2" style="margin-top:16px">
+      <div class="card">
+        <div class="hd">Your MPs share vs others (scenario)</div>
+        <div class="bd chart"><svg id="pieShare"></svg></div>
+      </div>
+      <div class="card">
+        <div class="hd">Your boost % over time</div>
+        <div class="bd chart"><svg id="lineBoost"></svg></div>
+      </div>
+    </div>
+
+    <div class="note" style="margin-top:12px">
+      Weight = stakedBMX × (1 + min(1, activeMPs / stakedBMX)). Scenario applies proportional MP burn and stake removal to selected addresses.
+      Upload JSON to replace demo data.
+    </div>
+  </div>
+
+  <script>
+    const fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+    const fmt2 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+    const shortAddr = a => a ? (a.slice(0,6) + "…" + a.slice(-4)) : "";
+    const toDateStr = t => new Date(t*1000).toLocaleDateString();
+
+    function weightOf(stakedBMX, activeMPs){
+      const boostPct = Math.min(1, (activeMPs||0) / Math.max(stakedBMX||0, 1e-9));
+      return (stakedBMX||0) * (1 + boostPct);
+    }
+
+    function makeSampleAccounts(){
+      return [
+        { address: "0xDeeZ000000000000000000000000000000000001", stakedBMX: 12000, activeMPs: 8000, tag: "you" },
+        { address: "0x1111111111111111111111111111111111111111", stakedBMX: 20000, activeMPs: 15000, tag: "whale" },
+        { address: "0x2222222222222222222222222222222222222222", stakedBMX: 8000, activeMPs: 7000 },
+        { address: "0x3333333333333333333333333333333333333333", stakedBMX: 4500, activeMPs: 3000 },
+        { address: "0x4444444444444444444444444444444444444444", stakedBMX: 12000, activeMPs: 12000, tag: "OG" },
+        { address: "0x5555555555555555555555555555555555555555", stakedBMX: 6000, activeMPs: 3000 },
+        { address: "0x6666666666666666666666666666666666666666", stakedBMX: 3200, activeMPs: 3500 },
+        { address: "0x7777777777777777777777777777777777777777", stakedBMX: 9800, activeMPs: 5000 },
+        { address: "0x8888888888888888888888888888888888888888", stakedBMX: 7800, activeMPs: 8200 },
+        { address: "0x9999999999999999999999999999999999999999", stakedBMX: 1000, activeMPs: 1200 },
+        { address: "0xaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaA", stakedBMX: 2500, activeMPs: 500 },
+        { address: "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB", stakedBMX: 15000, activeMPs: 5000 }
+      ];
+    }
+
+    function makeSampleHarvests(accts){
+      const now = Math.floor(Date.now()/1000);
+      const result = [];
+      for (let d=90; d>=0; d-=3){
+        const ts = now - d*86400;
+        for (const a of accts){
+          const w = weightOf(a.stakedBMX, a.activeMPs);
+          const base = w / 100000;
+          const amountETH = Math.max(0, base * (0.9 + Math.random()*0.2));
+          if (amountETH>0) result.push({ address:a.address, timestamp:ts, amountETH });
+        }
+      }
+      return result;
+    }
+
+    function makeSampleTotalMPs(accts){
+      const total = accts.reduce((s,a)=>s+(a.activeMPs||0),0);
+      const now = Math.floor(Date.now()/1000);
+      return new Array(20).fill(0).map((_,i)=>({
+        timestamp: now - (19-i)*3*86400,
+        totalActiveMPs: total * (0.85 + i*(0.15/19))
+      }));
+    }
+
+    // Global state
+    let accounts = null, harvests = null, totals = null;
+    let yourAddrs = [];
+    let scenarioAddrs = [];
+    let unstakeFraction = 100;
+    let poolEstimate = 10;
+
+    // Elements
+    const E = id => document.getElementById(id);
+
+    function parseAddrCsv(text){
+      return text.split(/[\\n,;\\s]+/g).map(s=>s.trim()).filter(Boolean);
+    }
+
+    function download(filename, data){
+      const blob = new Blob([JSON.stringify(data,null,2)], {type:"application/json"});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href=url; a.download=filename; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function downloadTemplates(){
+      download("accounts.template.json", {accounts:[
+        {"address":"0xabc...","stakedBMX":1000,"activeMPs":650,"tag":"you"},
+        {"address":"0xdef...","stakedBMX":800,"activeMPs":320}
+      ]});
+      download("harvests.template.json", {harvests:[
+        {"address":"0xabc...","timestamp":1720569600,"amountETH":0.12},
+        {"address":"0xabc...","timestamp":1720828800,"amountETH":0.08},
+        {"address":"0xdef...","timestamp":1720828800,"amountETH":0.03}
+      ]});
+      download("totalMPs.template.json", {totalMPs:[
+        {"timestamp":1720569600,"totalActiveMPs":2000000},
+        {"timestamp":1721174400,"totalActiveMPs":2050000},
+        {"timestamp":1721779200,"totalActiveMPs":2100000}
+      ]});
+    }
+
+    function loadDemo(){
+      accounts = makeSampleAccounts();
+      harvests = makeSampleHarvests(accounts);
+      totals = makeSampleTotalMPs(accounts);
+      yourAddrs = (accounts.filter(a => (a.tag||'').toLowerCase()==='you')).map(a=>a.address);
+      scenarioAddrs = [];
+      unstakeFraction = 100;
+      poolEstimate = 10;
+      E('txtAddrs').value = yourAddrs.join('\\n');
+      E('rngUnstake').value = String(unstakeFraction);
+      E('lblUnstake').textContent = unstakeFraction + '%';
+      E('inpPool').value = poolEstimate;
+      renderAddresses();
+      renderAll();
+    }
+
+    // File uploads
+    async function handleFile(file, kind){
+      if(!file) return;
+      const text = await file.text();
+      try{
+        const json = JSON.parse(text);
+        if (kind==='accounts'){
+          accounts = Array.isArray(json) ? json : json.accounts;
+          if(!accounts) throw new Error('Malformed accounts');
+          yourAddrs = (accounts.filter(a => (a.tag||'').toLowerCase()==='you')).map(a=>a.address);
+          E('txtAddrs').value = yourAddrs.join('\\n');
+        }
+        if (kind==='harvests'){
+          harvests = Array.isArray(json) ? json : json.harvests;
+          if(!harvests) throw new Error('Malformed harvests');
+        }
+        if (kind==='totals'){
+          totals = Array.isArray(json) ? json : json.totalMPs;
+          if(!totals) throw new Error('Malformed totals');
+        }
+        renderAddresses();
+        renderAll();
+      } catch(err){
+        alert('Failed to parse JSON: ' + err.message);
+      }
+    }
+
+    // Charts (vanilla SVG)
+    function clear(el){ while(el.firstChild) el.removeChild(el.firstChild); }
+    function svgEl(type, attrs={}){ const e=document.createElementNS('http://www.w3.org/2000/svg', type); for(const k in attrs){ e.setAttribute(k, attrs[k]); } return e; }
+
+    function lineChart(svg, data, xKey, yKey, yFmt){
+      clear(svg);
+      const w = svg.clientWidth || 600, h = svg.clientHeight || 300, m = {l:40,r:12,t:12,b:28};
+      const xVals = data.map(d=>d[xKey]);
+      const yVals = data.map(d=>d[yKey]);
+      if (!xVals.length){ return; }
+      const xMin = Math.min(...xVals), xMax = Math.max(...xVals);
+      const yMin = 0, yMax = Math.max(...yVals, 1);
+      // axes
+      const ax = svgEl('path',{d:`M ${m.l} ${h-m.b} H ${w-m.r} M ${m.l} ${h-m.b} V ${m.t}`, stroke:'#2f3340', 'stroke-width':'1'});
+      svg.appendChild(ax);
+      // ticks
+      const ticks = 5;
+      for (let i=0; i<=ticks; i++){
+        const y = h-m.b - (i/ticks)*(h-m.t-m.b);
+        const val = yMin + (i/ticks)*(yMax - yMin);
+        const grid = svgEl('line',{x1:m.l,y1:y,x2:w-m.r,y2:y,stroke:'#1c1f27','stroke-width':'1'}); svg.appendChild(grid);
+        const lab = svgEl('text',{x:6,y:y+4,fill:'#9aa3af','font-size':'10'}); lab.textContent = yFmt? yFmt(val) : fmt2.format(val); svg.appendChild(lab);
+      }
+      // polyline
+      const pts = data.map(d=>{
+        const x = m.l + ( (d[xKey]-xMin)/(xMax-xMin || 1) )*(w-m.l-m.r);
+        const y = h-m.b - ( (d[yKey]-yMin)/(yMax-yMin || 1) )*(h-m.t-m.b);
+        return `${x},${y}`;
+      }).join(' ');
+      const pl = svgEl('polyline',{points:pts,fill:'none',stroke:'#93c5fd','stroke-width':'2'});
+      svg.appendChild(pl);
+    }
+
+    function barChart(svg, rows){
+      clear(svg);
+      const w = svg.clientWidth || 600, h = svg.clientHeight || 300, m = {l:40,r:12,t:12,b:40};
+      const values = rows.map(r=>r.weight);
+      const maxV = Math.max(...values, 1);
+      const barW = (w-m.l-m.r)/rows.length;
+      // axes
+      const ax = svgEl('path',{d:`M ${m.l} ${h-m.b} H ${w-m.r} M ${m.l} ${h-m.b} V ${m.t}`, stroke:'#2f3340', 'stroke-width':'1'});
+      svg.appendChild(ax);
+      // bars
+      rows.forEach((r,i)=>{
+        const x = m.l + i*barW + 4;
+        const bh = ((r.weight)/maxV) * (h-m.t-m.b);
+        const y = h-m.b - bh;
+        const rect = svgEl('rect',{x,y,width:Math.max(2,barW-8),height:bh,fill:'#60a5fa'});
+        svg.appendChild(rect);
+        const tx = svgEl('text',{x: x + (barW-8)/2, y: h-18, fill:'#9aa3af','font-size':'10', 'text-anchor':'middle'}); tx.textContent = r.name; svg.appendChild(tx);
+      });
+      // y ticks
+      const ticks = 5;
+      for (let i=0; i<=ticks; i++){
+        const y = h-m.b - (i/ticks)*(h-m.t-m.b);
+        const val = (i/ticks)*maxV;
+        const grid = svgEl('line',{x1:m.l,y1:y,x2:w-m.r,y2:y,stroke:'#1c1f27','stroke-width':'1'}); svg.appendChild(grid);
+        const lab = svgEl('text',{x:6,y:y+4,fill:'#9aa3af','font-size':'10'}); lab.textContent = fmt2.format(val); svg.appendChild(lab);
+      }
+    }
+
+    function pieChart(svg, parts){
+      clear(svg);
+      const w = svg.clientWidth || 600, h = svg.clientHeight || 300;
+      const cx = w/2, cy = h/2, r = Math.min(w,h)/3;
+      const sum = parts.reduce((s,p)=>s+p.value,0) || 1;
+      let ang = -Math.PI/2;
+      const colors = ['#60a5fa','#94a3b8','#22d3ee','#a78bfa'];
+      parts.forEach((p,i)=>{
+        const slice = (p.value/sum) * Math.PI*2;
+        const x1 = cx + r*Math.cos(ang);
+        const y1 = cy + r*Math.sin(ang);
+        const x2 = cx + r*Math.cos(ang+slice);
+        const y2 = cy + r*Math.sin(ang+slice);
+        const large = slice>Math.PI ? 1 : 0;
+        const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`;
+        const path = svgEl('path',{d,fill:colors[i%colors.length]});
+        svg.appendChild(path);
+        // label
+        const mid = ang + slice/2;
+        const lx = cx + (r+14)*Math.cos(mid);
+        const ly = cy + (r+14)*Math.sin(mid);
+        const lb = svgEl('text',{x:lx,y:ly,fill:'#cbd5e1','font-size':'12','text-anchor': (lx>cx?'start':'end')}); lb.textContent = `${p.name} (${fmt2.format((p.value/sum)*100)}%)`; svg.appendChild(lb);
+        ang += slice;
+      });
+    }
+
+    // Calculations + rendering
+    function renderAddresses(){
+      const list = E('addrList'); list.innerHTML = '';
+      const arr = (accounts || makeSampleAccounts()).map(a=>a.address);
+      const uniq = Array.from(new Set(arr));
+      uniq.forEach(a=>{
+        const id = 'chk_'+a;
+        const lab = document.createElement('label');
+        const cb = document.createElement('input'); cb.type='checkbox'; cb.checked = scenarioAddrs.includes(a);
+        cb.onchange = () => {
+          if (cb.checked) { if (!scenarioAddrs.includes(a)) scenarioAddrs.push(a); }
+          else { scenarioAddrs = scenarioAddrs.filter(x=>x!==a); }
+          renderAll();
+        };
+        const sp = document.createElement('span'); sp.textContent = shortAddr(a); sp.title = a;
+        lab.appendChild(cb); lab.appendChild(sp);
+        list.appendChild(lab);
+      });
+    }
+
+    function recompute(){
+      const accts = accounts || makeSampleAccounts();
+      const hvsts = harvests || makeSampleHarvests(accts);
+      const tmps = totals || makeSampleTotalMPs(accts);
+
+      const mine = accts.filter(a=>yourAddrs.includes(a.address));
+      const baseWeights = accts.map(a => ({ address:a.address, w:weightOf(a.stakedBMX,a.activeMPs), stakedBMX:a.stakedBMX, activeMPs:a.activeMPs }));
+      const totalBaseWeight = baseWeights.reduce((s,a)=>s+a.w,0);
+      const mineBaseWeight = baseWeights.filter(x=>yourAddrs.includes(x.address)).reduce((s,x)=>s+x.w,0);
+
+      const f = Math.max(0, Math.min(1, unstakeFraction/100));
+      const scenWeights = baseWeights.map(row=>{
+        if (!scenarioAddrs.includes(row.address)) return row;
+        const staked = row.stakedBMX*(1-f);
+        const mps = row.activeMPs*(1-f);
+        return { address:row.address, w:weightOf(staked,mps), stakedBMX:staked, activeMPs:mps };
+      });
+      const scenarioTotalWeight = scenWeights.reduce((s,a)=>s+a.w,0);
+      const scenarioMineWeight = scenWeights.filter(x=>yourAddrs.includes(x.address)).reduce((s,x)=>s+x.w,0);
+
+      const myShareNow = totalBaseWeight>0 ? mineBaseWeight/totalBaseWeight : 0;
+      const myShareScenario = scenarioTotalWeight>0 ? scenarioMineWeight/scenarioTotalWeight : 0;
+
+      // earned by day
+      const byDay = new Map();
+      hvsts.forEach(h=>{
+        const d = new Date(h.timestamp*1000); d.setHours(0,0,0,0);
+        const key = Math.floor(d.getTime()/1000);
+        byDay.set(key, (byDay.get(key)||0) + (yourAddrs.includes(h.address) ? h.amountETH : 0));
+      });
+      const earned = Array.from(byDay.entries()).sort((a,b)=>a[0]-b[0]).map(([ts,sum])=>({timestamp:ts, eth:sum}));
+
+      // pie + bars
+      const pie = [{name:'You', value:scenarioMineWeight},{name:'Others', value:Math.max(0,scenarioTotalWeight-scenarioMineWeight)}];
+      const sorted = [...scenWeights].sort((a,b)=>b.w-a.w);
+      const top = sorted.slice(0,8);
+      const rest = Math.max(0, sorted.slice(8).reduce((s,x)=>s+x.w,0));
+      const bars = [...top.map(x=>({name:shortAddr(x.address),weight:x.w})), {name:'Others',weight:rest}];
+
+      // boost series (proxy)
+      const staked = mine.reduce((s,a)=>s+a.stakedBMX,0);
+      const mps = mine.reduce((s,a)=>s+a.activeMPs,0);
+      const boost = staked>0 ? Math.min(1, mps/staked) : 0;
+      const boostSeries = tmps.map(p=>({timestamp:p.timestamp, boostPct:boost*100}));
+
+      return {mineBaseWeight, scenarioMineWeight, myShareNow, myShareScenario, earned, pie, bars, expectedNow: poolEstimate*myShareNow, expectedScen: poolEstimate*myShareScenario, boostSeries};
+    }
+
+    function renderAll(){
+      const r = recompute();
+      E('kNowW').textContent = fmt2.format(r.mineBaseWeight);
+      E('kScenW').textContent = fmt2.format(r.scenarioMineWeight);
+      E('kNowS').textContent = (r.myShareNow*100).toFixed(2);
+      E('kScenS').textContent = (r.myShareScenario*100).toFixed(2);
+      E('kNowP').textContent = fmt.format(r.expectedNow);
+      E('kScenP').textContent = fmt.format(r.expectedScen);
+
+      lineChart(E('lineEth'), r.earned, 'timestamp', 'eth', v=>fmt.format(v));
+      pieChart(E('pieShare'), r.pie);
+      barChart(E('barChart'), r.bars);
+      lineChart(E('lineBoost'), r.boostSeries, 'timestamp', 'boostPct', v=>fmt2.format(v)+'%');
+    }
+
+    // Wire events
+    E('btnTemplates').onclick = downloadTemplates;
+    E('btnResetDemo').onclick = loadDemo;
+    E('fileAccounts').onchange = e => handleFile(e.target.files[0], 'accounts');
+    E('fileHarvests').onchange = e => handleFile(e.target.files[0], 'harvests');
+    E('fileTotals').onchange = e => handleFile(e.target.files[0], 'totals');
+    E('txtAddrs').addEventListener('input', e => { yourAddrs = parseAddrCsv(e.target.value); renderAll(); });
+    E('rngUnstake').addEventListener('input', e => { unstakeFraction = parseInt(e.target.value); E('lblUnstake').textContent = unstakeFraction + '%'; renderAll(); });
+    E('inpPool').addEventListener('input', e => { poolEstimate = parseFloat(e.target.value)||0; renderAll(); });
+
+    // Init
+    loadDemo();
+  </script>
+</body>
+</html>
